@@ -2191,16 +2191,17 @@ void GatherLootFailClosedAndDedup() {
 }
 
 void AutoPerfectGatherWindowBoundary() {
-    CHECK(!IsPerfectGatherWindow(0.05f, 0.2f));
-    CHECK(!IsPerfectGatherWindow(0.39f, 0.2f));
-    CHECK(IsPerfectGatherWindow(0.40f, 0.2f)); // Inclusive left edge
-    CHECK(IsPerfectGatherWindow(0.50f, 0.2f));
-    CHECK(IsPerfectGatherWindow(0.60f, 0.2f)); // Inclusive right edge
-    CHECK(!IsPerfectGatherWindow(0.61f, 0.2f));
-    CHECK(!IsPerfectGatherWindow(0.50f, 0.0f));
-    CHECK(!IsPerfectGatherWindow(0.50f, 1.1f));
-    CHECK(!IsPerfectGatherWindow(std::numeric_limits<float>::quiet_NaN(), 0.2f));
-    std::puts("PASS: automatic perfect gather only triggers inside the centered green zone");
+    CHECK(!IsPerfectGatherWindow(0, 0.95f, 0.2f)); // Hidden
+    CHECK(!IsPerfectGatherWindow(1, 0.50f, 0.2f)); // Progress measures elapsed time, not screen position
+    CHECK(!IsPerfectGatherWindow(1, 0.79f, 0.2f));
+    CHECK(IsPerfectGatherWindow(1, 0.80f, 0.2f));
+    CHECK(IsPerfectGatherWindow(1, 0.91f, 0.2f));
+    CHECK(!IsPerfectGatherWindow(3, 0.91f, 0.2f)); // Result display
+    CHECK(!IsPerfectGatherWindow(1, 1.01f, 0.2f));
+    CHECK(!IsPerfectGatherWindow(1, 0.91f, 0.0f));
+    CHECK(!IsPerfectGatherWindow(1, 0.91f, 1.1f));
+    CHECK(!IsPerfectGatherWindow(1, std::numeric_limits<float>::quiet_NaN(), 0.2f));
+    std::puts("PASS: automatic perfect gather follows the tracking phase and green-zone entry time");
 }
 } // namespace
 

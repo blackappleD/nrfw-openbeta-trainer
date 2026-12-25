@@ -398,13 +398,14 @@ inline bool IsStackableGatherLootFilter(int32_t filter) noexcept {
     return false;
 }
 
-inline bool IsPerfectGatherWindow(float progress, float zoneSize) noexcept {
-    if (!std::isfinite(progress) || !std::isfinite(zoneSize) ||
-        progress < 0.0f || progress > 1.0f || zoneSize <= 0.0f || zoneSize > 1.0f) return false;
-    // The gather UI draws its green target around the center marker. zoneSize
-    // is the full normalized width, while m_pressProgress runs from 0 to 1.
-    const float halfZone = zoneSize * 0.5f;
-    return progress + 0.0005f >= 0.5f - halfZone && progress - 0.0005f <= 0.5f + halfZone;
+constexpr int32_t kGatherTrackingPhase = 1;
+
+inline bool IsPerfectGatherWindow(int32_t phase, float progress, float zoneSize) noexcept {
+    // The two markers converge on the green zone as time advances. The game's
+    // RefreshZoneEntry uses elapsed progress >= 1 - zoneSize.
+    return phase == kGatherTrackingPhase && std::isfinite(progress) && std::isfinite(zoneSize) &&
+        progress >= 0.0f && progress <= 1.0f && zoneSize > 0.0f && zoneSize <= 1.0f &&
+        progress >= 1.0f - zoneSize;
 }
 
 inline int32_t FloatToQ16(float v) noexcept {
@@ -891,6 +892,7 @@ struct ActiveWorldContext : WorldIdentity {
     const wchar_t* unverifiedReason = nullptr;
     int32_t playerCount = 0;
     bool rosterPending = false;
+    uintptr_t viewFrame = 0;
     uintptr_t localView = 0;
     uintptr_t verifiedFrame = 0;
     uintptr_t predictedFrame = 0;
@@ -5323,12 +5325,16 @@ struct TrainerEngine::Impl {
     int32_t offActiveViewFrame = 0x20;
     int32_t offViewFrameSessionHandler = 0x1B0;
     int32_t offViewFramePlayers = 0x70;
-    uintptr_t gatherPlayerViewClass = 0;
-    uintptr_t gatherBarViewClass = 0;
-    int32_t offPlayerGatherBar = 0;
-    int32_t offGatherBarPressProgress = 0;
-    int32_t offGatherBarZoneSize = 0;
-    bool gatherAutoOffsetsResolved = false;
+    struct GatherFieldCache {
+        uintptr_t klass = 0;
+        int32_t offset = 0;
+    } gatherUiField, gatherStateField, gatherPlayerMapField, gatherControllerField, gatherBarField;
+    struct GatherStateLayout {
+        uintptr_t klass = 0;
+        int32_t phase = 0;
+        int32_t progress = 0;
+        int32_t zoneSize = 0;
+    } gatherStateLayout, gatherBarLayout;
     bool gatherAutoSentThisBar = false;
     ULONGLONG gatherAutoLastDiagnosticMs = 0;
     int32_t offAttrCerimCoreCurrency = 0;
@@ -6022,10 +6028,13 @@ struct TrainerEngine::Impl {
         offActiveViewFrame = 0x20;
         offViewFrameSessionHandler = 0x1B0;
         offViewFramePlayers = 0x70;
-        gatherPlayerViewClass = 0;
-        gatherBarViewClass = 0;
-        offPlayerGatherBar = offGatherBarPressProgress = offGatherBarZoneSize = 0;
-        gatherAutoOffsetsResolved = false;
+        gatherUiField = {};
+        gatherStateField = {};
+        gatherPlayerMapField = {};
+        gatherControllerField = {};
+        gatherBarField = {};
+        gatherStateLayout = {};
+        gatherBarLayout = {};
         gatherAutoSentThisBar = false;
         gatherAutoLastDiagnosticMs = 0;
         offAttrCerimCoreCurrency = 0;
@@ -7989,6 +7998,7 @@ struct TrainerEngine::Impl {
             !ProcessMemory::IsValidUserAddress(viewFrame)) {
             return fail(WorldResolveFailure::SessionUnavailable);
         }
+        out.viewFrame = viewFrame;
         uintptr_t sessionHandler = 0;
         if (!proc.ReadPointer(viewFrame + static_cast<size_t>(offViewFrameSessionHandler), sessionHandler) ||
             !ProcessMemory::IsValidUserAddress(sessionHandler)) {
@@ -9086,6 +9096,96 @@ struct TrainerEngine::Impl {
         backup = {};
     }
 
+    bool ReadGatherUiLink(uintptr_t object, const char* fieldName, GatherFieldCache& cache, uintptr_t& target) {
+        uintptr_t klass = 0;
+        if (!ProcessMemory::IsValidUserAddress(object) || !proc.ReadPointer(object, klass) ||
+            !ProcessMemory::IsValidUserAddress(klass)) return false;
+        if (cache.klass != klass) {
+            int32_t offset = 0;
+            if (!il2cpp.GetFieldOffset(proc, klass, fieldName, offset) || offset < 0x10 || offset > 0x2000) return false;
+            cache = {klass, offset};
+        }
+        return proc.ReadPointer(object + static_cast<size_t>(cache.offset), target) &&
+            ProcessMemory::IsValidUserAddress(target);
+    }
+
+    struct GatherTimingSample {
+        int32_t phase = 0;
+        float progress = 0.0f;
+        float zoneSize = 0.0f;
+        bool fromHud = false;
+    };
+
+    bool ReadGatherFields(uintptr_t state, GatherStateLayout& cache, bool hud, GatherTimingSample& sample) {
+        sample.fromHud = hud;
+        uintptr_t stateClass = 0;
+        if (!proc.ReadPointer(state, stateClass) || !ProcessMemory::IsValidUserAddress(stateClass)) return false;
+        if (cache.klass != stateClass) {
+            GatherStateLayout layout{stateClass};
+            auto resolve = [&](const char* name, int32_t& offset) {
+                return il2cpp.GetFieldOffset(proc, stateClass, name, offset) && offset >= 0x10 && offset <= 0x2000;
+            };
+            if (!resolve(hud ? "<Phase>k__BackingField" : "m_phase", layout.phase) ||
+                !resolve(hud ? "<Progress>k__BackingField" : "m_progress", layout.progress) ||
+                !resolve(hud ? "<ZoneSize>k__BackingField" : "m_zoneSize", layout.zoneSize)) return false;
+            cache = layout;
+        }
+        int32_t phaseAfter = 0;
+        const auto phaseAddr = state + static_cast<size_t>(cache.phase);
+        return proc.Read(phaseAddr, sample.phase) &&
+            proc.Read(state + static_cast<size_t>(cache.progress), sample.progress) &&
+            proc.Read(state + static_cast<size_t>(cache.zoneSize), sample.zoneSize) &&
+            proc.Read(phaseAddr, phaseAfter) && sample.phase == phaseAfter;
+    }
+
+    uintptr_t FindGatherPlayerState(const ActiveWorldContext& world) {
+        auto matches = [&](uintptr_t playerState) {
+            int32_t player = 0;
+            EntityRef hero{};
+            return ProcessMemory::IsValidUserAddress(playerState) &&
+                proc.Read(playerState + kOffPlayerViewPlayerRef, player) && player == world.playerRef &&
+                proc.Read(playerState + kOffPlayerViewHeroEnt, hero) && hero == world.hero;
+        };
+        if (matches(world.localView)) return world.localView;
+        uintptr_t players = 0, dict = 0, entries = 0;
+        int32_t count = 0;
+        uint64_t capacity = 0;
+        struct Entry { uint32_t hash; int32_t next; int32_t player; int32_t pad; uintptr_t state; };
+        static_assert(sizeof(Entry) == 0x18);
+        std::array<Entry, 64> slots{};
+        if (!ProcessMemory::IsValidUserAddress(world.viewFrame) ||
+            !proc.ReadPointer(world.viewFrame + static_cast<size_t>(offViewFramePlayers), players) ||
+            !ReadGatherUiLink(players, "m_playerRefToState", gatherPlayerMapField, dict) ||
+            !proc.ReadPointer(dict + 0x18, entries) || !ProcessMemory::IsValidUserAddress(entries) ||
+            !proc.Read(dict + 0x20, count) || count <= 0 || count > static_cast<int32_t>(slots.size()) ||
+            !proc.Read(entries + kOffIl2CppArrLength, capacity) || capacity < static_cast<uint64_t>(count) ||
+            !proc.ReadBytes(entries + kOffIl2CppArrData, slots.data(), static_cast<size_t>(count) * sizeof(Entry))) return 0;
+        for (int32_t i = 0; i < count; ++i) {
+            const auto& entry = slots[static_cast<size_t>(i)];
+            if (entry.next >= -1 && entry.player == world.playerRef && matches(entry.state)) return entry.state;
+        }
+        return 0;
+    }
+
+    bool ReadGatherTimingSample(const ActiveWorldContext& world, GatherTimingSample& sample) {
+        uintptr_t ui = 0, state = 0;
+        const bool hud = ReadGatherUiLink(world.viewFrame, "UserInterface", gatherUiField, ui) &&
+            ReadGatherUiLink(ui, "Gather", gatherStateField, state) && ReadGatherFields(state, gatherStateLayout, true, sample);
+        if (hud && sample.phase != 0) return true;
+        // The older canvas uses the controller's view. Follow the same player
+        // map as the game when its cached PlayerViewState is empty in solo.
+        uintptr_t controller = 0, bar = 0;
+        GatherTimingSample canvas{};
+        const uintptr_t player = FindGatherPlayerState(world);
+        if (ReadGatherUiLink(player, "M_PlayerControllerView", gatherControllerField, controller) &&
+            ReadGatherUiLink(controller, "m_gatherTimingBar", gatherBarField, bar) &&
+            ReadGatherFields(bar, gatherBarLayout, false, canvas)) {
+            sample = canvas;
+            return true;
+        }
+        return hud;
+    }
+
     void ApplyAutoPerfectGather(const ActiveWorldContext& world) {
         if (!qolAutoPerfectGather.load()) {
             gatherAutoSentThisBar = false;
@@ -9098,76 +9198,33 @@ struct TrainerEngine::Impl {
                 AppendDiag("GATHER", "INFO", message);
             }
         };
-        if (!ProcessMemory::IsValidUserAddress(world.localView)) {
+        GatherTimingSample sample{};
+        if (!ReadGatherTimingSample(world, sample)) {
+            logGatherSample(L"Skipped: HUD gather timing state is unavailable", 5000);
+            return;
+        }
+        if (sample.phase != kGatherTrackingPhase) {
             gatherAutoSentThisBar = false;
-            logGatherSample(L"Skipped: local player view is unavailable", 5000);
+            logGatherSample(std::wstring(sample.fromHud ? L"HUD" : L"Canvas") +
+                L" gather timing phase=" + std::to_wstring(sample.phase), 5000);
             return;
         }
-
-        uintptr_t playerViewClass = 0;
-        if (!proc.ReadPointer(world.localView, playerViewClass) ||
-            !ProcessMemory::IsValidUserAddress(playerViewClass)) return;
-        if (!gatherAutoOffsetsResolved || gatherPlayerViewClass != playerViewClass) {
-            int32_t pendingOff = 0;
-            gatherBarViewClass = il2cpp.FindClass(proc, "__forsaken.dll", "Moon.Forsaken", "GatherTimingBarView");
-            if (gatherBarViewClass == 0) {
-                gatherBarViewClass = il2cpp.FindClass(proc, "", "Moon.Forsaken", "GatherTimingBarView");
-            }
-            if (gatherBarViewClass == 0 ||
-                !il2cpp.GetFieldOffset(proc, playerViewClass, "m_gatherTimingBar", pendingOff, true) ||
-                pendingOff < 0x10 || pendingOff > 0x2000 ||
-                !il2cpp.GetFieldOffset(proc, gatherBarViewClass, "m_pressProgress", offGatherBarPressProgress, false) ||
-                !il2cpp.GetFieldOffset(proc, gatherBarViewClass, "m_zoneSize", offGatherBarZoneSize, false) ||
-                offGatherBarPressProgress < 0x10 || offGatherBarZoneSize < 0x10 ||
-                offGatherBarPressProgress > 0x2000 || offGatherBarZoneSize > 0x2000) {
-                gatherAutoOffsetsResolved = false;
-                AppendDiag("GATHER", "WARN", L"Gather timing UI class or fields could not be resolved");
-                return;
-            }
-            gatherPlayerViewClass = playerViewClass;
-            offPlayerGatherBar = pendingOff;
-            gatherAutoOffsetsResolved = true;
-        }
-
-        uintptr_t bar = 0;
-        if (!proc.ReadPointer(world.localView + static_cast<size_t>(offPlayerGatherBar), bar) ||
-            !ProcessMemory::IsValidUserAddress(bar)) {
-            gatherAutoSentThisBar = false;
-            logGatherSample(L"Sample: gather timing bar pointer is null", 5000);
-            return;
-        }
-
-        float progress = 0.0f;
-        float zoneSize = 0.0f;
-        if (!proc.Read<float>(bar + static_cast<size_t>(offGatherBarPressProgress), progress) ||
-            !proc.Read<float>(bar + static_cast<size_t>(offGatherBarZoneSize), zoneSize)) {
-            logGatherSample(L"Sample: gather timing bar fields are unreadable", 5000);
-            return;
-        }
-        const bool inside = IsPerfectGatherWindow(progress, zoneSize);
-        if (zoneSize > 0.0f && progress > 0.0f && progress < 1.0f) {
-            HWND foreground = GetForegroundWindow();
-            DWORD foregroundPid = 0;
-            const bool gameForeground = foreground && GetWindowThreadProcessId(foreground, &foregroundPid) != 0 &&
-                foregroundPid == proc.Pid();
-            const auto progressMilli = static_cast<int>(std::lround(std::clamp(progress, -10.0f, 10.0f) * 1000.0f));
-            const auto zoneMilli = static_cast<int>(std::lround(std::clamp(zoneSize, -10.0f, 10.0f) * 1000.0f));
-            logGatherSample(L"Sample: progress=" + std::to_wstring(progressMilli) + L"/1000 zone=" +
-                std::to_wstring(zoneMilli) + L"/1000 inside=" + (inside ? L"1" : L"0") +
-                L" gameForeground=" + (gameForeground ? L"1" : L"0"), 250);
-        }
-        if (!inside) {
-            gatherAutoSentThisBar = false;
-            return;
-        }
-        if (gatherAutoSentThisBar) return;
-
         HWND foreground = GetForegroundWindow();
         DWORD foregroundPid = 0;
-        if (!foreground || GetWindowThreadProcessId(foreground, &foregroundPid) == 0 || foregroundPid != proc.Pid()) {
-            logGatherSample(L"Skipped: game window was not foreground inside the green zone", 250);
-            return;
+        const bool gameForeground = foreground && GetWindowThreadProcessId(foreground, &foregroundPid) != 0 &&
+            foregroundPid == proc.Pid();
+        const bool inside = IsPerfectGatherWindow(sample.phase, sample.progress, sample.zoneSize);
+        auto milli = [](float value) {
+            return std::isfinite(value) ? std::to_wstring(static_cast<int>(std::lround(std::clamp(value, -1.0f, 2.0f) * 1000.0f)))
+                                        : std::wstring(L"invalid");
+        };
+        if (GetTickCount64() - gatherAutoLastDiagnosticMs >= 250) {
+            logGatherSample(std::wstring(sample.fromHud ? L"HUD" : L"Canvas") +
+                L" tracking: progress=" + milli(sample.progress) + L"/1000 zone=" +
+                milli(sample.zoneSize) + L"/1000 inside=" + (inside ? L"1" : L"0") +
+                L" gameForeground=" + (gameForeground ? L"1" : L"0"), 250);
         }
+        if (!inside || gatherAutoSentThisBar || !gameForeground || !qolAutoPerfectGather.load() || !CanWork()) return;
         INPUT keyDown{};
         keyDown.type = INPUT_KEYBOARD;
         keyDown.ki.wVk = 'E';

@@ -1064,6 +1064,69 @@ struct EngineFixture {
         std::puts("PASS transient poll resampling, bounded failure, definite exit, rebound and strict write checks");
     }
 
+    void gatherTimingWithoutCachedPlayerView() {
+        Block ui, hud, dict, entries, controller, bar;
+        Block uiClass, hudClass, playersClass, playerClass, controllerClass, barClass;
+        Block frameFields, uiFields, hudFields, playersFields, playerFields, controllerFields, barFields;
+        auto fields = [](Block& obj, Block& klass, Block& fields,
+                         std::initializer_list<std::pair<const char*, int32_t>> values) {
+            obj.link(0, klass);
+            klass.link(0x80, fields);
+            klass.put(0x124, static_cast<uint16_t>(values.size()));
+            size_t i = 0;
+            for (const auto& [name, offset] : values) {
+                const size_t strOff = 0x100 + i * 0x80;
+                std::memcpy(fields.data + strOff, name, std::strlen(name) + 1);
+                fields.put(i * 0x20, fields.addr() + strOff);
+                fields.put(i * 0x20 + 0x18, offset);
+                ++i;
+            }
+        };
+        fields(view, klass, frameFields, {{"UserInterface", 0x190}});
+        fields(ui, uiClass, uiFields, {{"Gather", 0x40}});
+        fields(hud, hudClass, hudFields, {{"<Phase>k__BackingField", 0x2c},
+            {"<Progress>k__BackingField", 0x3c}, {"<ZoneSize>k__BackingField", 0x40}});
+        fields(players, playersClass, playersFields, {{"m_playerRefToState", 0x38}});
+        fields(localView, playerClass, playerFields, {{"M_PlayerControllerView", 0x30}});
+        fields(controller, controllerClass, controllerFields, {{"m_gatherTimingBar", 0x60}});
+        fields(bar, barClass, barFields, {{"m_phase", 0x28}, {"m_progress", 0x34}, {"m_zoneSize", 0x3c}});
+        view.link(0x190, ui);
+        ui.link(0x40, hud);
+        players.link(0x38, dict);
+        players.put(kOffPlayersLocalPlayerState, uintptr_t{0});
+        dict.link(0x18, entries);
+        dict.put(0x20, 1);
+        entries.put(kOffIl2CppArrLength, uint64_t{1});
+        entries.put(kOffIl2CppArrData + 4, int32_t{-1});
+        entries.put(kOffIl2CppArrData + 8, int32_t{1});
+        entries.link(kOffIl2CppArrData + 16, localView);
+        localView.put(kOffPlayerViewPlayerRef, 1);
+        localView.put(kOffPlayerViewHeroEnt, localHero);
+        localView.link(0x30, controller);
+        controller.link(0x60, bar);
+        ActiveWorldContext world{};
+        bool hasVerified = false, hasPredicted = false;
+        assert(worker.ResolveActiveWorld(world, hasVerified, hasPredicted));
+        assert(world.localView == 0 && world.viewFrame == view.addr());
+
+        TrainerEngine::Impl::GatherTimingSample sample{};
+        hud.put(0x2c, kGatherTrackingPhase);
+        hud.put(0x3c, 0.90f);
+        hud.put(0x40, 0.2f);
+        assert(worker.ReadGatherTimingSample(world, sample) && sample.fromHud);
+        assert(IsPerfectGatherWindow(sample.phase, sample.progress, sample.zoneSize));
+
+        hud.put(0x2c, 0);
+        bar.put(0x28, kGatherTrackingPhase);
+        bar.put(0x34, 0.92f);
+        bar.put(0x3c, 0.2f);
+        assert(worker.ReadGatherTimingSample(world, sample) && !sample.fromHud);
+        assert(IsPerfectGatherWindow(sample.phase, sample.progress, sample.zoneSize));
+        localView.put(kOffPlayerViewHeroEnt, peerHero);
+        assert(worker.ReadGatherTimingSample(world, sample) && sample.fromHud && sample.phase == 0);
+        std::puts("PASS both gather timing views without a cached local player state, with hero identity validation");
+    }
+
     void soloLoadingRecovery() {
         Block globalsV, globalsP;
         verified.frame.link(kOffFrameGlobals, globalsV);
@@ -2772,6 +2835,7 @@ int main() {
     std::make_unique<nrfw::EngineFixture>()->potentialAffixCapAndSockets();
     std::make_unique<nrfw::EngineFixture>()->coreUnlockAndParry();
     std::make_unique<nrfw::EngineFixture>()->pollFrameChanges();
+    std::make_unique<nrfw::EngineFixture>()->gatherTimingWithoutCachedPlayerView();
     std::make_unique<nrfw::EngineFixture>()->soloLoadingRecovery();
     std::make_unique<nrfw::EngineFixture>()->soloControls();
     std::make_unique<nrfw::EngineFixture>()->soloWeather();
