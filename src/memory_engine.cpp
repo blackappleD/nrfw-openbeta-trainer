@@ -15015,7 +15015,9 @@ struct TrainerEngine::Impl {
         out.qol.forceTornDropsAvailable = qolBridgeOk;
         out.qol.losslessFishingAvailable = canEditGlobals;
         out.qol.rareOnlyFishingAvailable = canEditGlobals;
-        out.qol.autoPerfectGatherAvailable = runtimeResolved &&
+        // This local input helper only needs the IL2CPP class resolver. Do not
+        // couple its toggle to unrelated Quantum component resolution.
+        out.qol.autoPerfectGatherAvailable = (runtimeResolved || il2cpp.IsInitialized()) &&
             (isSolo || (world.access == WorldAccess::Coop && activeAccessMode == AccessMode::RiskAll));
         out.qol.instagibAvailable = qolBridgeOk;
         out.qol.weightless = qolWeightless.load();
