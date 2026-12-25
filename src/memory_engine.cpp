@@ -398,10 +398,13 @@ inline bool IsStackableGatherLootFilter(int32_t filter) noexcept {
     return false;
 }
 
-inline bool IsPerfectGatherWindow(int32_t phase, float progress, float zoneSize) noexcept {
-    return phase == 1 && std::isfinite(progress) && std::isfinite(zoneSize) &&
-        progress >= 0.0f && progress <= 1.05f && zoneSize > 0.0f && zoneSize <= 1.0f &&
-        progress + 0.0005f >= 1.0f - zoneSize;
+inline bool IsPerfectGatherWindow(float progress, float zoneSize) noexcept {
+    if (!std::isfinite(progress) || !std::isfinite(zoneSize) ||
+        progress < 0.0f || progress > 1.0f || zoneSize <= 0.0f || zoneSize > 1.0f) return false;
+    // The gather UI draws its green target around the center marker. zoneSize
+    // is the full normalized width, while m_pressProgress runs from 0 to 1.
+    const float halfZone = zoneSize * 0.5f;
+    return progress + 0.0005f >= 0.5f - halfZone && progress - 0.0005f <= 0.5f + halfZone;
 }
 
 inline int32_t FloatToQ16(float v) noexcept {
@@ -5323,8 +5326,7 @@ struct TrainerEngine::Impl {
     uintptr_t gatherPlayerViewClass = 0;
     uintptr_t gatherBarViewClass = 0;
     int32_t offPlayerGatherBar = 0;
-    int32_t offGatherBarPhase = 0;
-    int32_t offGatherBarProgress = 0;
+    int32_t offGatherBarPressProgress = 0;
     int32_t offGatherBarZoneSize = 0;
     bool gatherAutoOffsetsResolved = false;
     bool gatherAutoSentThisBar = false;
@@ -6021,7 +6023,7 @@ struct TrainerEngine::Impl {
         offViewFramePlayers = 0x70;
         gatherPlayerViewClass = 0;
         gatherBarViewClass = 0;
-        offPlayerGatherBar = offGatherBarPhase = offGatherBarProgress = offGatherBarZoneSize = 0;
+        offPlayerGatherBar = offGatherBarPressProgress = offGatherBarZoneSize = 0;
         gatherAutoOffsetsResolved = false;
         gatherAutoSentThisBar = false;
         offAttrCerimCoreCurrency = 0;
@@ -9104,11 +9106,10 @@ struct TrainerEngine::Impl {
             if (gatherBarViewClass == 0 ||
                 !il2cpp.GetFieldOffset(proc, playerViewClass, "m_gatherTimingBar", pendingOff, true) ||
                 pendingOff < 0x10 || pendingOff > 0x2000 ||
-                !il2cpp.GetFieldOffset(proc, gatherBarViewClass, "m_phase", offGatherBarPhase, false) ||
-                !il2cpp.GetFieldOffset(proc, gatherBarViewClass, "m_progress", offGatherBarProgress, false) ||
+                !il2cpp.GetFieldOffset(proc, gatherBarViewClass, "m_pressProgress", offGatherBarPressProgress, false) ||
                 !il2cpp.GetFieldOffset(proc, gatherBarViewClass, "m_zoneSize", offGatherBarZoneSize, false) ||
-                offGatherBarPhase < 0x10 || offGatherBarProgress < 0x10 || offGatherBarZoneSize < 0x10 ||
-                offGatherBarPhase > 0x2000 || offGatherBarProgress > 0x2000 || offGatherBarZoneSize > 0x2000) {
+                offGatherBarPressProgress < 0x10 || offGatherBarZoneSize < 0x10 ||
+                offGatherBarPressProgress > 0x2000 || offGatherBarZoneSize > 0x2000) {
                 gatherAutoOffsetsResolved = false;
                 return;
             }
@@ -9124,19 +9125,15 @@ struct TrainerEngine::Impl {
             return;
         }
 
-        int32_t phase = 0;
         float progress = 0.0f;
         float zoneSize = 0.0f;
-        if (!proc.Read<int32_t>(bar + static_cast<size_t>(offGatherBarPhase), phase) ||
-            !proc.Read<float>(bar + static_cast<size_t>(offGatherBarProgress), progress) ||
+        if (!proc.Read<float>(bar + static_cast<size_t>(offGatherBarPressProgress), progress) ||
             !proc.Read<float>(bar + static_cast<size_t>(offGatherBarZoneSize), zoneSize)) return;
-        // GatherTimingBarPhase.Tracking is enum value 1. The model marks its
-        // perfect zone when progress >= 1 - zoneSize (verified in game metadata).
-        if (phase != 1) {
+        if (!IsPerfectGatherWindow(progress, zoneSize)) {
             gatherAutoSentThisBar = false;
             return;
         }
-        if (gatherAutoSentThisBar || !IsPerfectGatherWindow(phase, progress, zoneSize)) return;
+        if (gatherAutoSentThisBar) return;
 
         HWND foreground = GetForegroundWindow();
         DWORD foregroundPid = 0;
