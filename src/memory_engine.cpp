@@ -398,6 +398,12 @@ inline bool IsStackableGatherLootFilter(int32_t filter) noexcept {
     return false;
 }
 
+inline bool IsPerfectGatherWindow(int32_t phase, float progress, float zoneSize) noexcept {
+    return phase == 1 && std::isfinite(progress) && std::isfinite(zoneSize) &&
+        progress >= 0.0f && progress <= 1.05f && zoneSize > 0.0f && zoneSize <= 1.0f &&
+        progress + 0.0005f >= 1.0f - zoneSize;
+}
+
 inline int32_t FloatToQ16(float v) noexcept {
     const float c = std::clamp(v, -16.0f, 16.0f);
     return static_cast<int32_t>(std::llround(static_cast<double>(c) * 65536.0));
@@ -882,6 +888,7 @@ struct ActiveWorldContext : WorldIdentity {
     const wchar_t* unverifiedReason = nullptr;
     int32_t playerCount = 0;
     bool rosterPending = false;
+    uintptr_t localView = 0;
     uintptr_t verifiedFrame = 0;
     uintptr_t predictedFrame = 0;
     FrameEcsCache verEcs{};
@@ -4691,6 +4698,7 @@ struct TrainerEngine::Impl {
     std::atomic<bool> qolForceTornDrops{false};
     std::atomic<bool> qolLosslessFishing{false};
     std::atomic<bool> qolRareOnlyFishing{false};
+    std::atomic<bool> qolAutoPerfectGather{false};
     std::atomic<bool> qolInstagib{false};
     std::atomic<bool> qolWeightless{false};
     std::atomic<bool> qolSpeedMultEnabled{false};
@@ -5312,6 +5320,14 @@ struct TrainerEngine::Impl {
     int32_t offActiveViewFrame = 0x20;
     int32_t offViewFrameSessionHandler = 0x1B0;
     int32_t offViewFramePlayers = 0x70;
+    uintptr_t gatherPlayerViewClass = 0;
+    uintptr_t gatherBarViewClass = 0;
+    int32_t offPlayerGatherBar = 0;
+    int32_t offGatherBarPhase = 0;
+    int32_t offGatherBarProgress = 0;
+    int32_t offGatherBarZoneSize = 0;
+    bool gatherAutoOffsetsResolved = false;
+    bool gatherAutoSentThisBar = false;
     int32_t offAttrCerimCoreCurrency = 0;
     int32_t minAttrCompStride = 0;
     bool attrFieldResolved = false;
@@ -5554,6 +5570,7 @@ struct TrainerEngine::Impl {
             (patch.forceTornDrops.value_or(false) && !q.forceTornDropsAvailable) ||
             (patch.losslessFishing.value_or(false) && !q.losslessFishingAvailable) ||
             (patch.rareOnlyFishing.value_or(false) && !q.rareOnlyFishingAvailable) ||
+            (patch.autoPerfectGather.value_or(false) && !q.autoPerfectGatherAvailable) ||
             (patch.instagib.value_or(false) && !q.instagibAvailable) ||
             (patch.weightless.value_or(false) && !q.weightlessAvailable) ||
             (patch.noFallDamage.value_or(false) && !q.noFallDamageAvailable) ||
@@ -5573,6 +5590,7 @@ struct TrainerEngine::Impl {
         set(qolForceTornDrops, patch.forceTornDrops);
         set(qolLosslessFishing, patch.losslessFishing);
         set(qolRareOnlyFishing, patch.rareOnlyFishing);
+        set(qolAutoPerfectGather, patch.autoPerfectGather);
         set(qolInstagib, patch.instagib);
         set(qolWeightless, patch.weightless);
         set(qolNoFallDamage, patch.noFallDamage);
@@ -5609,6 +5627,7 @@ struct TrainerEngine::Impl {
         q.forceTornDrops = qolForceTornDrops.load();
         q.losslessFishing = qolLosslessFishing.load();
         q.rareOnlyFishing = qolRareOnlyFishing.load();
+        q.autoPerfectGather = qolAutoPerfectGather.load();
         q.instagib = qolInstagib.load();
         q.weightless = qolWeightless.load();
         q.noFallDamage = qolNoFallDamage.load();
@@ -5755,7 +5774,7 @@ struct TrainerEngine::Impl {
                invincible.load() || invisible.load() || infiniteDurability.load() ||
                qolInfinitePoise.load() || qolIgnoreItemReqs.load() || qolIgnoreTraitReqs.load() ||
                qolKeepItemsOnDeath.load() || qolForceTornDrops.load() || qolLosslessFishing.load() ||
-               qolRareOnlyFishing.load() || qolInstagib.load() ||
+               qolRareOnlyFishing.load() || qolAutoPerfectGather.load() || qolInstagib.load() ||
                qolWeightless.load() || publishedWeightless != 0 ||
                qolParryWindowMult.load() > 1.005f || parryAppliedMult > 1.005f ||
                qolGatherDropMult.load() > 1 || gatherLootAppliedMult > 1 ||
@@ -5817,6 +5836,7 @@ struct TrainerEngine::Impl {
         qolForceTornDrops = q.forceTornDrops;
         qolLosslessFishing = q.losslessFishing;
         qolRareOnlyFishing = q.rareOnlyFishing;
+        qolAutoPerfectGather = q.autoPerfectGather;
         qolInstagib = q.instagib;
         qolWeightless = q.weightless;
         qolNoFallDamage = q.noFallDamage;
@@ -5863,7 +5883,7 @@ struct TrainerEngine::Impl {
             const bool togglesOn = RequestedControls() != 0 ||
                 qolInfinitePoise || qolIgnoreItemReqs || qolIgnoreTraitReqs ||
                 qolKeepItemsOnDeath || qolForceTornDrops || qolLosslessFishing ||
-                qolRareOnlyFishing || qolInstagib || qolWeightless ||
+                qolRareOnlyFishing || qolAutoPerfectGather || qolInstagib || qolWeightless ||
                 qolNoFallDamage || qolSpeedMultEnabled || qolParryWindowMult.load() > 1.005f ||
                 qolGatherDropMult.load() > 1 || qolExpMult.load() > 1.0f || qolInsightMult.load() > 1.0f;
             const bool automatic = mode == AccessMode::Default && activeAccessMode == mode &&
@@ -5999,6 +6019,11 @@ struct TrainerEngine::Impl {
         offActiveViewFrame = 0x20;
         offViewFrameSessionHandler = 0x1B0;
         offViewFramePlayers = 0x70;
+        gatherPlayerViewClass = 0;
+        gatherBarViewClass = 0;
+        offPlayerGatherBar = offGatherBarPhase = offGatherBarProgress = offGatherBarZoneSize = 0;
+        gatherAutoOffsetsResolved = false;
+        gatherAutoSentThisBar = false;
         offAttrCerimCoreCurrency = 0;
         offAttrPurchasedCores = -1;
         minAttrCompStride = 0;
@@ -8040,6 +8065,7 @@ struct TrainerEngine::Impl {
             !proc.Read(predictedFrame + kOffFrameActivePlayers, predictedPlayers)) {
             return fail(WorldResolveFailure::PlayerLinkMismatch);
         }
+        out.localView = localView;
         const uint32_t localBit = 1u << (out.playerRef - 1);
         if ((activePlayers & predictedPlayers & localBit) == 0) {
             return fail(WorldResolveFailure::LocalBitMissing);
@@ -9056,11 +9082,91 @@ struct TrainerEngine::Impl {
         backup = {};
     }
 
+    void ApplyAutoPerfectGather(const ActiveWorldContext& world) {
+        if (!qolAutoPerfectGather.load()) {
+            gatherAutoSentThisBar = false;
+            return;
+        }
+        if (!ProcessMemory::IsValidUserAddress(world.localView)) {
+            gatherAutoSentThisBar = false;
+            return;
+        }
+
+        uintptr_t playerViewClass = 0;
+        if (!proc.ReadPointer(world.localView, playerViewClass) ||
+            !ProcessMemory::IsValidUserAddress(playerViewClass)) return;
+        if (!gatherAutoOffsetsResolved || gatherPlayerViewClass != playerViewClass) {
+            int32_t pendingOff = 0;
+            gatherBarViewClass = il2cpp.FindClass(proc, "__forsaken.dll", "Moon.Forsaken", "GatherTimingBarView");
+            if (gatherBarViewClass == 0) {
+                gatherBarViewClass = il2cpp.FindClass(proc, "", "Moon.Forsaken", "GatherTimingBarView");
+            }
+            if (gatherBarViewClass == 0 ||
+                !il2cpp.GetFieldOffset(proc, playerViewClass, "m_gatherTimingBar", pendingOff, true) ||
+                pendingOff < 0x10 || pendingOff > 0x2000 ||
+                !il2cpp.GetFieldOffset(proc, gatherBarViewClass, "m_phase", offGatherBarPhase, false) ||
+                !il2cpp.GetFieldOffset(proc, gatherBarViewClass, "m_progress", offGatherBarProgress, false) ||
+                !il2cpp.GetFieldOffset(proc, gatherBarViewClass, "m_zoneSize", offGatherBarZoneSize, false) ||
+                offGatherBarPhase < 0x10 || offGatherBarProgress < 0x10 || offGatherBarZoneSize < 0x10 ||
+                offGatherBarPhase > 0x2000 || offGatherBarProgress > 0x2000 || offGatherBarZoneSize > 0x2000) {
+                gatherAutoOffsetsResolved = false;
+                return;
+            }
+            gatherPlayerViewClass = playerViewClass;
+            offPlayerGatherBar = pendingOff;
+            gatherAutoOffsetsResolved = true;
+        }
+
+        uintptr_t bar = 0;
+        if (!proc.ReadPointer(world.localView + static_cast<size_t>(offPlayerGatherBar), bar) ||
+            !ProcessMemory::IsValidUserAddress(bar)) {
+            gatherAutoSentThisBar = false;
+            return;
+        }
+
+        int32_t phase = 0;
+        float progress = 0.0f;
+        float zoneSize = 0.0f;
+        if (!proc.Read<int32_t>(bar + static_cast<size_t>(offGatherBarPhase), phase) ||
+            !proc.Read<float>(bar + static_cast<size_t>(offGatherBarProgress), progress) ||
+            !proc.Read<float>(bar + static_cast<size_t>(offGatherBarZoneSize), zoneSize)) return;
+        // GatherTimingBarPhase.Tracking is enum value 1. The model marks its
+        // perfect zone when progress >= 1 - zoneSize (verified in game metadata).
+        if (phase != 1) {
+            gatherAutoSentThisBar = false;
+            return;
+        }
+        if (gatherAutoSentThisBar || !IsPerfectGatherWindow(phase, progress, zoneSize)) return;
+
+        HWND foreground = GetForegroundWindow();
+        DWORD foregroundPid = 0;
+        if (!foreground || GetWindowThreadProcessId(foreground, &foregroundPid) == 0 || foregroundPid != proc.Pid()) return;
+        INPUT inputs[2]{};
+        inputs[0].type = INPUT_KEYBOARD;
+        inputs[0].ki.wVk = 'E';
+        inputs[1].type = INPUT_KEYBOARD;
+        inputs[1].ki.wVk = 'E';
+        inputs[1].ki.dwFlags = KEYEVENTF_KEYUP;
+        const UINT sent = SendInput(2, inputs, sizeof(INPUT));
+        if (sent == 2) {
+            gatherAutoSentThisBar = true;
+            AppendDiag("GATHER", "INFO", L"Auto-perfect gather pressed E inside the perfect zone");
+        } else if (sent == 1) {
+            INPUT release{};
+            release.type = INPUT_KEYBOARD;
+            release.ki.wVk = 'E';
+            release.ki.dwFlags = KEYEVENTF_KEYUP;
+            SendInput(1, &release, sizeof(INPUT));
+            gatherAutoSentThisBar = true;
+        }
+    }
+
     void ApplyRealTimeToggles(const ActiveWorldContext& world) {
         if (!CanWork()) {
             ReleaseToggleRequest();
             return;
         }
+        ApplyAutoPerfectGather(world);
         const uint32_t controls = SampleControls(0x3fu);
 #ifdef NRFW_COOP_SYNC_PROTO
         if (world.access == WorldAccess::Coop && simTargets.coopSyncReady) {
@@ -9361,6 +9467,8 @@ struct TrainerEngine::Impl {
         qolForceTornDrops.store(false);
         qolLosslessFishing.store(false);
         qolRareOnlyFishing.store(false);
+        qolAutoPerfectGather.store(false);
+        gatherAutoSentThisBar = false;
         qolInstagib.store(false);
         qolWeightless.store(false);
         qolNoFallDamage.store(false);
@@ -14907,6 +15015,8 @@ struct TrainerEngine::Impl {
         out.qol.forceTornDropsAvailable = qolBridgeOk;
         out.qol.losslessFishingAvailable = canEditGlobals;
         out.qol.rareOnlyFishingAvailable = canEditGlobals;
+        out.qol.autoPerfectGatherAvailable = runtimeResolved &&
+            (isSolo || (world.access == WorldAccess::Coop && activeAccessMode == AccessMode::RiskAll));
         out.qol.instagibAvailable = qolBridgeOk;
         out.qol.weightless = qolWeightless.load();
         out.qol.weightlessAvailable = qolBridgeOk && compIds.stats > 0 && compIds.hero > 0 && compIds.stamina > 0;
@@ -15304,6 +15414,8 @@ struct TrainerEngine::Impl {
                     lockHp = lockStamina = infiniteFocus = invincible = invisible = infiniteDurability = false;
                     qolInfinitePoise = qolIgnoreItemReqs = qolIgnoreTraitReqs = false;
                     qolKeepItemsOnDeath = qolForceTornDrops = qolLosslessFishing = false;
+                    qolAutoPerfectGather = false;
+                    gatherAutoSentThisBar = false;
                     qolRareOnlyFishing = qolInstagib = false;
                     qolWeightless = qolNoFallDamage = qolSpeedMultEnabled = false;
                     qolSpeedMultiplier = 1.0f;
@@ -15384,6 +15496,7 @@ struct TrainerEngine::Impl {
         next.qol.forceTornDrops = qolForceTornDrops.load();
         next.qol.losslessFishing = qolLosslessFishing.load();
         next.qol.rareOnlyFishing = qolRareOnlyFishing.load();
+        next.qol.autoPerfectGather = qolAutoPerfectGather.load();
         next.qol.instagib = qolInstagib.load();
         next.qol.weightless = qolWeightless.load();
         if (next.qol.weightless) {

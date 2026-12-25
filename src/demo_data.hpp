@@ -545,6 +545,7 @@ inline LiveSnapshot BuildDemoSnapshot(uint64_t tickMs, bool englishUi) {
     s.qol.forceTornDropsAvailable = true;
     s.qol.losslessFishingAvailable = true;
     s.qol.rareOnlyFishingAvailable = true;
+    s.qol.autoPerfectGatherAvailable = true;
     s.qol.instagibAvailable = true;
     s.qol.weightlessAvailable = true;
     s.qol.speedMultAvailable = true;

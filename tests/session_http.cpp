@@ -362,16 +362,24 @@ void CheckHttp(TrainerEngine& engine) {
             assert(RemoteServer::Impl::ParseQolField("weightless", bv, wlPatch));
             assert(wlPatch.weightless && *wlPatch.weightless == true);
             assert(!RemoteServer::Impl::ParseQolField("weightless", bv, wlPatch)); // duplicate rejected
+            QolPatch gatherPatch{};
+            assert(RemoteServer::Impl::ParseQolField("autoPerfectGather", bv, gatherPatch));
+            assert(gatherPatch.autoPerfectGather && *gatherPatch.autoPerfectGather);
+            assert(!RemoteServer::Impl::ParseQolField("autoPerfectGather", bv, gatherPatch));
             LiveSnapshot custom = snap;
             custom.qol.parryWindowMultiplier = 2.5f;
             custom.qol.parryWindowAvailable = true;
             custom.qol.weightless = true;
             custom.qol.weightlessAvailable = true;
+            custom.qol.autoPerfectGather = true;
+            custom.qol.autoPerfectGatherAvailable = true;
             const auto sj = SerializeSnapshot(custom, true);
             assert(sj.find("\"parryWindowMultiplier\":2.5") != std::string::npos);
             assert(sj.find("\"parryWindowAvailable\":true") != std::string::npos);
             assert(sj.find("\"weightless\":true") != std::string::npos);
             assert(sj.find("\"weightlessAvailable\":true") != std::string::npos);
+            assert(sj.find("\"autoPerfectGather\":true") != std::string::npos);
+            assert(sj.find("\"autoPerfectGatherAvailable\":true") != std::string::npos);
         }
         post("/api/toggles", R"({"lockHp":true,"weightless":true,"worldRevision":)" + rev + "}", 409);
         assert(!engine.GetSnapshot().lockHp);

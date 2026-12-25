@@ -427,6 +427,7 @@ struct QolToggles {
     bool forceTornDrops = false;    bool forceTornDropsAvailable = false;   // HeroComponentDebugFlags 0x40
     bool losslessFishing = false;   bool losslessFishingAvailable = false;
     bool rareOnlyFishing = false;   bool rareOnlyFishingAvailable = false;
+    bool autoPerfectGather = false; bool autoPerfectGatherAvailable = false;
     bool instagib = false;          bool instagibAvailable = false;         // HeroComponentDebugFlags 0x08 (solo caution!)
     // Deferred toggles (kept false/*Available=false in live mode until verified):
     bool weightless = false;        bool weightlessAvailable = false;
@@ -598,6 +599,7 @@ enum class AttachError : uint8_t {
 struct QolPatch {
     std::optional<bool> infinitePoise, ignoreItemReqs, ignoreTraitReqs, keepItemsOnDeath;
     std::optional<bool> forceTornDrops, losslessFishing, rareOnlyFishing, instagib;
+    std::optional<bool> autoPerfectGather;
     std::optional<bool> weightless, speedMultEnabled, noFallDamage;
     std::optional<float> speedMultiplier;
     std::optional<float> parryWindowMultiplier;
@@ -608,6 +610,7 @@ struct QolPatch {
     bool HasRealmFields() const noexcept {
         return infinitePoise || ignoreItemReqs || ignoreTraitReqs || keepItemsOnDeath ||
                forceTornDrops || losslessFishing || rareOnlyFishing || instagib ||
+               autoPerfectGather ||
                weightless || speedMultEnabled || noFallDamage ||
                speedMultiplier || parryWindowMultiplier || gatherDropMultiplier;
     }

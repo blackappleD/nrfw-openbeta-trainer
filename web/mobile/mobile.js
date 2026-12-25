@@ -88,6 +88,7 @@ const QOL_KEYS = [
   'forceTornDrops',
   'losslessFishing',
   'rareOnlyFishing',
+  'autoPerfectGather',
   'instagib',
   'weightless',
 ];
@@ -759,7 +760,7 @@ function applyTranslations() {
   $('lbl-tgl-invis').textContent = t('隐身', 'Invisible');
   $('lbl-tgl-dura').textContent = t('无限耐久', 'Inf Durability');
   $('lbl-tgl-free-upgrades').textContent = t('装备升级、附魔与达诺斯建造免费', 'Free gear upgrades, enchants & Danos projects');
-  $('title-qol').textContent = t('小键盘 1–7', 'Num 1–7');
+  $('title-qol').textContent = t('小键盘 1–8', 'Num 1–8');
   $('hint-qol').textContent = t('离线单人 · 自动还原', 'Offline solo · Auto-restore');
   $('lbl-qol-poise').textContent = t('霸体 / 无限韧性', 'Infinite Poise');
   $('hint-qol-poise').textContent = t('防硬直', 'Uninterruptible');
@@ -771,6 +772,8 @@ function applyTranslations() {
   $('hint-qol-fish-lossless').textContent = t('永不断线', 'Never snap');
   $('lbl-qol-fish-rare').textContent = t('必出稀有鱼', 'Rare Fishing');
   $('hint-qol-fish-rare').textContent = t('垂钓增强', 'Rare catches');
+  $('lbl-qol-perfect-gather').textContent = t('自动完美采集', 'Auto-Perfect Gather');
+  $('hint-qol-perfect-gather').textContent = t('砍树 · 采矿 · 钓鱼', 'Chop · Mine · Fish');
   $('lbl-qol-instagib').textContent = t('一击必杀 ⚠', 'Instagib ⚠');
   $('hint-qol-instagib').textContent = t('慎用 · 仅单人离线', 'Caution · Solo only');
   if ($('lbl-qol-weightless')) $('lbl-qol-weightless').textContent = t('轻盈无负重', 'Weightless Load');

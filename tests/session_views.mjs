@@ -616,11 +616,13 @@ assert.equal(insetContainer.hidden, false);
   const gatherChip5 = document.querySelector('[data-qol-mult="gatherDropMultiplier"][data-val="5"]');
   const expChip3 = document.querySelector('[data-qol-mult="expMultiplier"][data-val="3"]');
   const insightChip5 = document.querySelector('[data-qol-mult="insightMultiplier"][data-val="5"]');
-  assert.ok(gatherRange && expRange && insightRange && cleanseBtn && gatherChip5 && expChip3 && insightChip5);
+  const autoPerfectGather = document.querySelector(mobile ? '#qol-autoPerfectGather' : '[data-qol="autoPerfectGather"]');
+  assert.ok(gatherRange && expRange && insightRange && cleanseBtn && gatherChip5 && expChip3 && insightChip5 && autoPerfectGather);
 
   const multPayload = {
     qol: {
       gatherDropMultiplier: 1, gatherDropAvailable: true,
+      autoPerfectGather: false, autoPerfectGatherAvailable: true,
       expMultiplier: 1.0, expMultiplierAvailable: true,
       insightMultiplier: 1.0, insightMultiplierAvailable: true,
     },
@@ -648,6 +650,7 @@ assert.equal(insetContainer.hidden, false);
   assert.equal(gatherRange.disabled, true, 'gatherDropMultiplier slider must be disabled in default co-op');
   assert.equal(gatherChip5.disabled, true, 'gatherDropMultiplier chip must be disabled in default co-op');
   assert.equal(cleanseBtn.disabled, true, 'cleansePestilence must be disabled in default co-op');
+  assert.equal(autoPerfectGather.disabled, true, 'autoPerfectGather must be disabled in default co-op');
   assert.equal(expRange.disabled, false, 'personal expMultiplier slider must be enabled in default co-op');
   assert.equal(expChip3.disabled, false, 'personal expMultiplier chip must be enabled in default co-op');
   assert.equal(insightRange.disabled, false, 'personal insightMultiplier slider must be enabled in default co-op');
@@ -655,6 +658,7 @@ assert.equal(insetContainer.hidden, false);
 
   const beforeCoopBlocked = sent.length;
   gatherChip5.click();
+  autoPerfectGather.click();
   cleanseBtn.click();
   assert.equal(sent.length, beforeCoopBlocked, 'blocked realm controls must send nothing in default co-op');
 
@@ -679,8 +683,11 @@ assert.equal(insetContainer.hidden, false);
   assert.equal(gatherRange.disabled, false, 'gatherDropMultiplier slider must be enabled in RiskAll');
   assert.equal(gatherChip5.disabled, false, 'gatherDropMultiplier chip must be enabled in RiskAll');
   assert.equal(cleanseBtn.disabled, false, 'cleansePestilence must be enabled in RiskAll');
+  assert.equal(autoPerfectGather.disabled, false, 'autoPerfectGather must be enabled in RiskAll');
   gatherChip5.click();
   assert.deepEqual(sent.at(-1), ['/api/qol', { gatherDropMultiplier: 5, worldRevision: riskRev }]);
+  autoPerfectGather.click();
+  assert.deepEqual(sent.at(-1), ['/api/qol', { autoPerfectGather: true, worldRevision: riskRev }]);
   cleanseBtn.click();
   assert.deepEqual(sent.at(-1), ['/api/world/cleanse-pestilence', { worldRevision: riskRev }]);
 

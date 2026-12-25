@@ -416,6 +416,14 @@ export const QOL_TOGGLE_DEFS = Object.freeze([
     hintEn: 'Filter catches toward rare drops',
   }),
   Object.freeze({
+    key: 'autoPerfectGather',
+    availKey: 'autoPerfectGatherAvailable',
+    labelZh: '自动完美采集',
+    labelEn: 'Auto-Perfect Gather',
+    hintZh: '自动在完美区按 E，适用于砍树、采矿与钓鱼',
+    hintEn: 'Press E in the perfect zone for chopping, mining, and fishing',
+  }),
+  Object.freeze({
     key: 'weightless',
     availKey: 'weightlessAvailable',
     labelZh: '轻盈无负重',

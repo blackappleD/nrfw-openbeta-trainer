@@ -1081,9 +1081,10 @@ struct EngineFixture {
             patch.lockHp = true;
             patch.qol.emplace().losslessFishing = true;
             patch.qol->rareOnlyFishing = true;
+            patch.qol->autoPerfectGather = true;
             assert(engine.SetToggles(solo.worldRevision, patch));
             const auto on = tick();
-            assert(on.lockHp && on.qol.losslessFishing && on.qol.rareOnlyFishing);
+            assert(on.lockHp && on.qol.losslessFishing && on.qol.rareOnlyFishing && on.qol.autoPerfectGather);
             checkFishing(true);
             assert(engine.RequestSetLevel(solo.worldRevision, 44));
             worker.simBridgeInstalled = true; // Inert teardown sentinel, as in resolveTransientRetry.
@@ -1099,7 +1100,7 @@ struct EngineFixture {
                 const auto paused = engine.GetSnapshot();
                 assert(!paused.inWorld && !paused.writeAllowed && !paused.realmWriteAllowed);
                 assert(paused.worldRevision != revision && !worker.simBridgeInstalled);
-                assert(!paused.lockHp && !paused.qol.losslessFishing && !paused.qol.rareOnlyFishing);
+                assert(!paused.lockHp && !paused.qol.losslessFishing && !paused.qol.rareOnlyFishing && !paused.qol.autoPerfectGather);
                 assert(worker.commandQueue.empty() && !engine.RequestSetLevel(revision, 55));
                 checkFishing(false);
             }
@@ -1109,9 +1110,9 @@ struct EngineFixture {
         auto checkReturn = [&](bool resume) {
             const auto back = tick();
             assert(back.inWorld && back.realmWriteAllowed);
-            assert(back.lockHp == resume && back.qol.losslessFishing == resume && back.qol.rareOnlyFishing == resume);
+            assert(back.lockHp == resume && back.qol.losslessFishing == resume && back.qol.rareOnlyFishing == resume && back.qol.autoPerfectGather == resume);
             const auto settled = tick();
-            assert(settled.lockHp == resume && settled.qol.losslessFishing == resume && settled.qol.rareOnlyFishing == resume);
+            assert(settled.lockHp == resume && settled.qol.losslessFishing == resume && settled.qol.rareOnlyFishing == resume && settled.qol.autoPerfectGather == resume);
             checkFishing(resume);
             assert(worker.commandQueue.empty() && verified.currentLevel() == 11 && predicted.currentLevel() == 11);
         };
@@ -1128,7 +1129,7 @@ struct EngineFixture {
             const auto ro = tick();
             assert(ro.inWorld && ro.hasVerifiedFrame && ro.hasPredictedFrame);
             assert(worker.activeAccess == WorldAccess::Unverified && !ro.writeAllowed && !ro.realmWriteAllowed);
-            assert(!ro.lockHp && !ro.qol.losslessFishing && !ro.qol.rareOnlyFishing);
+            assert(!ro.lockHp && !ro.qol.losslessFishing && !ro.qol.rareOnlyFishing && !ro.qol.autoPerfectGather);
             assert(!worker.simBridgeInstalled && worker.commandQueue.empty() && worker.pausedSolo);
             assert(!engine.SetLockHp(rev, true) && !engine.RequestSetLevel(ro.worldRevision, 55));
             checkFishing(false);

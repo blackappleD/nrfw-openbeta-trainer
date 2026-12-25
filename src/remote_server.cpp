@@ -1830,6 +1830,8 @@ std::string SerializeSnapshot(const LiveSnapshot& snap, bool includeLists) {
     AppendJsonBool(out, snap.qol.losslessFishing);
     out += ",\"rareOnlyFishing\":";
     AppendJsonBool(out, snap.qol.rareOnlyFishing);
+    out += ",\"autoPerfectGather\":";
+    AppendJsonBool(out, snap.qol.autoPerfectGather);
     out += ",\"instagib\":";
     AppendJsonBool(out, snap.qol.instagib);
     out += ",\"weightless\":";
@@ -2241,6 +2243,10 @@ std::string SerializeSnapshot(const LiveSnapshot& snap, bool includeLists) {
         AppendJsonBool(out, q.rareOnlyFishing);
         out += ",\"rareOnlyFishingAvailable\":";
         AppendJsonBool(out, q.rareOnlyFishingAvailable);
+        out += ",\"autoPerfectGather\":";
+        AppendJsonBool(out, q.autoPerfectGather);
+        out += ",\"autoPerfectGatherAvailable\":";
+        AppendJsonBool(out, q.autoPerfectGatherAvailable);
         out += ",\"instagib\":";
         AppendJsonBool(out, q.instagib);
         out += ",\"instagibAvailable\":";
@@ -4031,6 +4037,8 @@ struct RemoteServer::Impl {
         AppendJsonBool(out, snap.qol.losslessFishingAvailable);
         out += ",\"rareOnlyFishing\":";
         AppendJsonBool(out, snap.qol.rareOnlyFishingAvailable);
+        out += ",\"autoPerfectGather\":";
+        AppendJsonBool(out, snap.qol.autoPerfectGatherAvailable);
         out += ",\"instagib\":";
         AppendJsonBool(out, snap.qol.instagibAvailable);
         out += ",\"weightless\":";
@@ -4173,6 +4181,7 @@ struct RemoteServer::Impl {
         else if (key == "forceTornDrops") field = &patch.forceTornDrops;
         else if (key == "losslessFishing") field = &patch.losslessFishing;
         else if (key == "rareOnlyFishing") field = &patch.rareOnlyFishing;
+        else if (key == "autoPerfectGather") field = &patch.autoPerfectGather;
         else if (key == "instagib") field = &patch.instagib;
         else if (key == "weightless") field = &patch.weightless;
         else if (key == "noFallDamage") field = &patch.noFallDamage;

@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <thread>
 
 namespace {
@@ -2188,6 +2189,17 @@ void GatherLootFailClosedAndDedup() {
     t.engine.UninstallSimBridge();
     std::puts("PASS: GatherLoot fail-closed whitelist (Specific/Filtered/Gold only) and amtAddr deduplication");
 }
+
+void AutoPerfectGatherWindowBoundary() {
+    CHECK(!IsPerfectGatherWindow(0, 0.95f, 0.2f)); // Hidden
+    CHECK(!IsPerfectGatherWindow(1, 0.79f, 0.2f)); // Before the zone
+    CHECK(IsPerfectGatherWindow(1, 0.80f, 0.2f));  // Inclusive zone edge
+    CHECK(IsPerfectGatherWindow(1, 0.91f, 0.2f));
+    CHECK(!IsPerfectGatherWindow(1, 0.81f, 0.0f));
+    CHECK(!IsPerfectGatherWindow(1, 0.81f, 1.1f));
+    CHECK(!IsPerfectGatherWindow(1, std::numeric_limits<float>::quiet_NaN(), 0.2f));
+    std::puts("PASS: automatic perfect gather only triggers in a valid Tracking zone");
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -2212,7 +2224,8 @@ int main(int argc, char** argv) {
         CASE(SoloNoPredictedUpdateDeadlock), CASE(RebuildSameVersionBridgeReplacement),
         CASE(SimBridgeV12BoundsAndHelpers), CASE(MultipliersLifecycle),
         CASE(CerimCoreFilterAndCleanseDispatch), CASE(InvokeSimBridgeCoreAndCleanse),
-        CASE(MultipliersOnlyOwnerAndDrain), CASE(GatherLootFailClosedAndDedup)
+        CASE(MultipliersOnlyOwnerAndDrain), CASE(GatherLootFailClosedAndDedup),
+        CASE(AutoPerfectGatherWindowBoundary)
     };
 #undef CASE
     int ran = 0;

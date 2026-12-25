@@ -752,10 +752,10 @@ enum ControlId : int {
 
 constexpr std::array<int32_t, 5> kRatePresets = { 1, 2, 3, 5, 10 };
 
-constexpr size_t kQolCount = 7;
-constexpr int kQolInstagibIndex = 5;
+constexpr size_t kQolCount = 8;
+constexpr int kQolInstagibIndex = 6;
 constexpr std::array<const wchar_t*, kQolCount> kQolKeys{
-    L"Num 1", L"Num 2", L"Num 3", L"Num 4", L"Num 5", L"Num 6", L"Num 7"
+    L"Num 1", L"Num 2", L"Num 3", L"Num 4", L"Num 5", L"Num 6", L"Num 7", L"Num 8"
 };
 
 // Game order, top to bottom in each faction. Keep catalog/API order independent.
@@ -8365,6 +8365,7 @@ private:
             { L"必掉撕裂物",     L"Force Torn Drop", q.forceTornDrops,  q.forceTornDropsAvailable },
             { L"无损钓鱼",       L"Lossless Fish",   q.losslessFishing, q.losslessFishingAvailable },
             { L"仅钓稀有鱼",     L"Rare-Only Fish",  q.rareOnlyFishing, q.rareOnlyFishingAvailable },
+            { L"自动完美采集",   L"Perfect Gather",  q.autoPerfectGather, q.autoPerfectGatherAvailable },
             { L"秒杀(单人慎用)", L"Instagib(Solo!)", q.instagib,        q.instagibAvailable },
             { L"零负重(轻滚)",   L"Zero Weight",     q.weightless,      q.weightlessAvailable },
         }};
@@ -8651,8 +8652,9 @@ private:
             case 2: q.forceTornDrops = next; break;
             case 3: q.losslessFishing = next; break;
             case 4: q.rareOnlyFishing = next; break;
-            case 5: q.instagib = next; break;
-            case 6: q.weightless = next; break;
+            case 5: q.autoPerfectGather = next; break;
+            case 6: q.instagib = next; break;
+            case 7: q.weightless = next; break;
             default: return;
         }
         moonknightEngine_.AppendDiagnosticLog(
