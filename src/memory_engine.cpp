@@ -5212,10 +5212,10 @@ struct TrainerEngine::Impl {
             line(buf);
             const auto& q = snap.qol;
             std::snprintf(buf, sizeof(buf),
-                          "QoL: poise=%d ignoreItem=%d ignoreTrait=%d keepItems=%d tornDrops=%d losslessFish=%d rareFish=%d instagib=%d weightless=%d speed=%d(%.2fx) noFall=%d parry=%.2fx",
+                          "QoL: poise=%d ignoreItem=%d ignoreTrait=%d keepItems=%d tornDrops=%d losslessFish=%d rareFish=%d autoPerfectGather=%d instagib=%d weightless=%d speed=%d(%.2fx) noFall=%d parry=%.2fx",
                           q.infinitePoise ? 1 : 0, q.ignoreItemReqs ? 1 : 0, q.ignoreTraitReqs ? 1 : 0,
                           q.keepItemsOnDeath ? 1 : 0, q.forceTornDrops ? 1 : 0, q.losslessFishing ? 1 : 0,
-                          q.rareOnlyFishing ? 1 : 0, q.instagib ? 1 : 0, q.weightless ? 1 : 0,
+                          q.rareOnlyFishing ? 1 : 0, q.autoPerfectGather ? 1 : 0, q.instagib ? 1 : 0, q.weightless ? 1 : 0,
                           q.speedMultEnabled ? 1 : 0, q.speedMultiplier,
                           q.noFallDamage ? 1 : 0, q.parryWindowMultiplier);
             line(buf);
@@ -5330,6 +5330,7 @@ struct TrainerEngine::Impl {
     int32_t offGatherBarZoneSize = 0;
     bool gatherAutoOffsetsResolved = false;
     bool gatherAutoSentThisBar = false;
+    ULONGLONG gatherAutoLastDiagnosticMs = 0;
     int32_t offAttrCerimCoreCurrency = 0;
     int32_t minAttrCompStride = 0;
     bool attrFieldResolved = false;
@@ -6026,6 +6027,7 @@ struct TrainerEngine::Impl {
         offPlayerGatherBar = offGatherBarPressProgress = offGatherBarZoneSize = 0;
         gatherAutoOffsetsResolved = false;
         gatherAutoSentThisBar = false;
+        gatherAutoLastDiagnosticMs = 0;
         offAttrCerimCoreCurrency = 0;
         offAttrPurchasedCores = -1;
         minAttrCompStride = 0;
@@ -9089,8 +9091,16 @@ struct TrainerEngine::Impl {
             gatherAutoSentThisBar = false;
             return;
         }
+        auto logGatherSample = [&](const std::wstring& message, ULONGLONG intervalMs) {
+            const ULONGLONG now = GetTickCount64();
+            if (now >= gatherAutoLastDiagnosticMs && now - gatherAutoLastDiagnosticMs >= intervalMs) {
+                gatherAutoLastDiagnosticMs = now;
+                AppendDiag("GATHER", "INFO", message);
+            }
+        };
         if (!ProcessMemory::IsValidUserAddress(world.localView)) {
             gatherAutoSentThisBar = false;
+            logGatherSample(L"Skipped: local player view is unavailable", 5000);
             return;
         }
 
@@ -9123,14 +9133,30 @@ struct TrainerEngine::Impl {
         if (!proc.ReadPointer(world.localView + static_cast<size_t>(offPlayerGatherBar), bar) ||
             !ProcessMemory::IsValidUserAddress(bar)) {
             gatherAutoSentThisBar = false;
+            logGatherSample(L"Sample: gather timing bar pointer is null", 5000);
             return;
         }
 
         float progress = 0.0f;
         float zoneSize = 0.0f;
         if (!proc.Read<float>(bar + static_cast<size_t>(offGatherBarPressProgress), progress) ||
-            !proc.Read<float>(bar + static_cast<size_t>(offGatherBarZoneSize), zoneSize)) return;
-        if (!IsPerfectGatherWindow(progress, zoneSize)) {
+            !proc.Read<float>(bar + static_cast<size_t>(offGatherBarZoneSize), zoneSize)) {
+            logGatherSample(L"Sample: gather timing bar fields are unreadable", 5000);
+            return;
+        }
+        const bool inside = IsPerfectGatherWindow(progress, zoneSize);
+        if (zoneSize > 0.0f && progress > 0.0f && progress < 1.0f) {
+            HWND foreground = GetForegroundWindow();
+            DWORD foregroundPid = 0;
+            const bool gameForeground = foreground && GetWindowThreadProcessId(foreground, &foregroundPid) != 0 &&
+                foregroundPid == proc.Pid();
+            const auto progressMilli = static_cast<int>(std::lround(std::clamp(progress, -10.0f, 10.0f) * 1000.0f));
+            const auto zoneMilli = static_cast<int>(std::lround(std::clamp(zoneSize, -10.0f, 10.0f) * 1000.0f));
+            logGatherSample(L"Sample: progress=" + std::to_wstring(progressMilli) + L"/1000 zone=" +
+                std::to_wstring(zoneMilli) + L"/1000 inside=" + (inside ? L"1" : L"0") +
+                L" gameForeground=" + (gameForeground ? L"1" : L"0"), 250);
+        }
+        if (!inside) {
             gatherAutoSentThisBar = false;
             return;
         }
@@ -9138,7 +9164,10 @@ struct TrainerEngine::Impl {
 
         HWND foreground = GetForegroundWindow();
         DWORD foregroundPid = 0;
-        if (!foreground || GetWindowThreadProcessId(foreground, &foregroundPid) == 0 || foregroundPid != proc.Pid()) return;
+        if (!foreground || GetWindowThreadProcessId(foreground, &foregroundPid) == 0 || foregroundPid != proc.Pid()) {
+            logGatherSample(L"Skipped: game window was not foreground inside the green zone", 250);
+            return;
+        }
         INPUT keyDown{};
         keyDown.type = INPUT_KEYBOARD;
         keyDown.ki.wVk = 'E';
