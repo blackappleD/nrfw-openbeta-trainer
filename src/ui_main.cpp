@@ -5974,6 +5974,8 @@ private:
             (next.qol.losslessFishingAvailable != snapshot_.qol.losslessFishingAvailable) ||
             (next.qol.rareOnlyFishing != snapshot_.qol.rareOnlyFishing) ||
             (next.qol.rareOnlyFishingAvailable != snapshot_.qol.rareOnlyFishingAvailable) ||
+            (next.qol.autoPerfectGather != snapshot_.qol.autoPerfectGather) ||
+            (next.qol.autoPerfectGatherAvailable != snapshot_.qol.autoPerfectGatherAvailable) ||
             (next.qol.instagib != snapshot_.qol.instagib) ||
             (next.qol.instagibAvailable != snapshot_.qol.instagibAvailable) ||
             (next.qol.weightless != snapshot_.qol.weightless) ||

@@ -9111,6 +9111,7 @@ struct TrainerEngine::Impl {
                 offGatherBarPressProgress < 0x10 || offGatherBarZoneSize < 0x10 ||
                 offGatherBarPressProgress > 0x2000 || offGatherBarZoneSize > 0x2000) {
                 gatherAutoOffsetsResolved = false;
+                AppendDiag("GATHER", "WARN", L"Gather timing UI class or fields could not be resolved");
                 return;
             }
             gatherPlayerViewClass = playerViewClass;
@@ -9138,24 +9139,25 @@ struct TrainerEngine::Impl {
         HWND foreground = GetForegroundWindow();
         DWORD foregroundPid = 0;
         if (!foreground || GetWindowThreadProcessId(foreground, &foregroundPid) == 0 || foregroundPid != proc.Pid()) return;
-        INPUT inputs[2]{};
-        inputs[0].type = INPUT_KEYBOARD;
-        inputs[0].ki.wVk = 'E';
-        inputs[1].type = INPUT_KEYBOARD;
-        inputs[1].ki.wVk = 'E';
-        inputs[1].ki.dwFlags = KEYEVENTF_KEYUP;
-        const UINT sent = SendInput(2, inputs, sizeof(INPUT));
-        if (sent == 2) {
-            gatherAutoSentThisBar = true;
-            AppendDiag("GATHER", "INFO", L"Auto-perfect gather pressed E inside the perfect zone");
-        } else if (sent == 1) {
-            INPUT release{};
-            release.type = INPUT_KEYBOARD;
-            release.ki.wVk = 'E';
-            release.ki.dwFlags = KEYEVENTF_KEYUP;
-            SendInput(1, &release, sizeof(INPUT));
-            gatherAutoSentThisBar = true;
+        INPUT keyDown{};
+        keyDown.type = INPUT_KEYBOARD;
+        keyDown.ki.wVk = 'E';
+        if (SendInput(1, &keyDown, sizeof(INPUT)) != 1) {
+            AppendDiag("GATHER", "WARN", L"Sending E key-down failed (game window must be foreground)");
+            return;
         }
+        // Keep the key down across a game input poll. A down/up pair in one
+        // SendInput batch can be fully consumed before Unity samples the key.
+        Sleep(40);
+        INPUT keyUp{};
+        keyUp.type = INPUT_KEYBOARD;
+        keyUp.ki.wVk = 'E';
+        keyUp.ki.dwFlags = KEYEVENTF_KEYUP;
+        const bool released = SendInput(1, &keyUp, sizeof(INPUT)) == 1;
+        gatherAutoSentThisBar = true;
+        AppendDiag("GATHER", released ? "INFO" : "WARN",
+                   released ? L"Auto-perfect gather sent E inside the green zone"
+                            : L"E was sent, but key-up cleanup failed");
     }
 
     void ApplyRealTimeToggles(const ActiveWorldContext& world) {
